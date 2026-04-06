@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, useRef, useMemo, type ReactNode } from 'react';
 import {
   ArrowLeft,
+  Brain,
   Link as LinkIcon,
   Trash2,
   Check,
@@ -58,6 +59,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from '@/components/ui/tooltip';
+import { PersonalTrainerSection } from '@/components/user/personal-trainer-section';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -157,6 +159,12 @@ function UserDetailPage() {
         label: 'Body',
         icon: Scale,
         content: <BodySection userId={userId} />,
+      },
+      {
+        id: 'trainer',
+        label: 'Trainer',
+        icon: Brain,
+        content: <PersonalTrainerSection userId={userId} />,
       },
     ],
     [userId, workoutDateRange, activityDateRange, sleepDateRange]

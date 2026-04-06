@@ -158,6 +158,11 @@ class Settings(BaseSettings):
     raw_payload_s3_prefix: str = "raw-payloads"
     raw_payload_s3_endpoint_url: str | None = None  # for S3-compatible storage (e.g. Railway Object Storage)
 
+    # LM Studio (Personal Trainer AI) - OpenAI-compatible local inference
+    lm_studio_base_url: str = "http://localhost:1234/v1"
+    lm_studio_model: str = ""  # empty = use first available model
+    lm_studio_max_tokens: int = 2048
+
     @field_validator("cors_origins", mode="after")
     @classmethod
     def assemble_cors_origins(cls, v: str | list[str]) -> list[str] | str:

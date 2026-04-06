@@ -14,6 +14,7 @@ from .import_xml import router as import_xml_router
 from .invitations import router as invitations_router
 from .oauth import router as oauth_router
 from .oura_webhooks import router as oura_webhooks_router
+from .personal_trainer import router as personal_trainer_router
 from .priorities import router as priorities_router
 from .providers_webhooks import router as providers_webhooks_router
 from .sdk_sync import router as sdk_sync_router
@@ -57,6 +58,7 @@ v1_router.include_router(user_invitation_code_router, tags=["Mobile SDK"])
 v1_router.include_router(applications_router, tags=["applications"])
 v1_router.include_router(dashboard_router, prefix="/dashboard", tags=["dashboard"])
 v1_router.include_router(priorities_router, tags=["priorities"])
+v1_router.include_router(personal_trainer_router, tags=["personal trainer"])
 
 # RFC Taxonomy Routes
 v1_router.include_router(summaries_router, tags=["Summaries"])

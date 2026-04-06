@@ -17,8 +17,10 @@ from .series_type_definition import SeriesTypeDefinition
 from .sleep_details import SleepDetails
 from .user import User
 from .user_connection import UserConnection
+from .training_plan import TrainingPlan
 from .user_invitation_code import UserInvitationCode
 from .workout_details import WorkoutDetails
+from .workout_review import WorkoutReview
 
 __all__ = [
     "ApiKey",
@@ -42,4 +44,6 @@ __all__ = [
     "PersonalRecord",
     "DataPointSeries",
     "SeriesTypeDefinition",
+    "TrainingPlan",
+    "WorkoutReview",
 ]

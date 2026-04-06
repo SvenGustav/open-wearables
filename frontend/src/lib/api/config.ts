@@ -83,4 +83,14 @@ export const API_ENDPOINTS = {
 
   // Sleep sessions endpoint
   userSleepSessions: (userId: string) => `/api/v1/users/${userId}/events/sleep`,
+
+  // Personal trainer endpoints
+  userTrainingPlans: (userId: string) =>
+    `/api/v1/users/${userId}/trainer/plans`,
+  userTrainingPlanDetail: (userId: string, planId: string) =>
+    `/api/v1/users/${userId}/trainer/plans/${planId}`,
+  userWorkoutReviews: (userId: string) =>
+    `/api/v1/users/${userId}/trainer/reviews`,
+  userWorkoutReviewDetail: (userId: string, reviewId: string) =>
+    `/api/v1/users/${userId}/trainer/reviews/${reviewId}`,
 } as const;

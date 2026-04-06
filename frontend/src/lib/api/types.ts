@@ -623,3 +623,53 @@ export interface GarminBackfillStatus {
   max_attempts: number;
   permanently_failed: boolean;
 }
+
+// -- Personal Trainer Types -----------------------------------------------------
+
+export interface TrainerListResponse<T> {
+  items: T[];
+  total: number;
+}
+
+export interface TrainingPlanResponse {
+  id: string;
+  user_id: string;
+  created_at: string;
+  goal: string;
+  duration_weeks: number;
+  sessions_per_week: number;
+  content: string;
+  ai_model: string;
+}
+
+export interface TrainingPlanRequest {
+  goal: string;
+  duration_weeks: number;
+  sessions_per_week: number;
+  notes?: string | null;
+}
+
+export interface WorkoutReviewResponse {
+  id: string;
+  user_id: string;
+  created_at: string;
+  workout_external_id: string | null;
+  workout_type: string | null;
+  metrics_snapshot: string;
+  content: string;
+  ai_model: string;
+}
+
+export interface WorkoutReviewRequest {
+  workout_external_id?: string | null;
+  workout_type?: string | null;
+  duration_seconds?: number | null;
+  distance_meters?: number | null;
+  avg_heart_rate?: number | null;
+  max_heart_rate?: number | null;
+  energy_burned_kcal?: number | null;
+  avg_speed_ms?: number | null;
+  total_elevation_gain_m?: number | null;
+  average_watts?: number | null;
+  notes?: string | null;
+}

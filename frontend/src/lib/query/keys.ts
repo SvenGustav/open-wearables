@@ -152,4 +152,12 @@ export const queryKeys = {
     lists: () => [...queryKeys.invitations.all, 'list'] as const,
     list: () => [...queryKeys.invitations.lists()] as const,
   },
+
+  trainer: {
+    all: ['trainer'] as const,
+    plans: (userId: string) => [...queryKeys.trainer.all, 'plans', userId] as const,
+    plan: (userId: string, planId: string) => [...queryKeys.trainer.all, 'plan', userId, planId] as const,
+    reviews: (userId: string) => [...queryKeys.trainer.all, 'reviews', userId] as const,
+    review: (userId: string, reviewId: string) => [...queryKeys.trainer.all, 'review', userId, reviewId] as const,
+  },
 } as const;
