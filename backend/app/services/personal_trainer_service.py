@@ -1,16 +1,15 @@
 """Personal trainer service: generates training plans and workout reviews via LM Studio."""
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from logging import getLogger
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.integrations.lm_studio import chat
-from app.models.training_plan import TrainingPlan
-from app.models.workout_review import WorkoutReview
+from app.integrations.lm_studio import ChatReply, chat
+from app.models import PersonalRecord, TrainingPlan, WorkoutReview
 from app.schemas.personal_trainer import (
     TrainerListResponse,
     TrainingPlanRequest,
@@ -18,6 +17,7 @@ from app.schemas.personal_trainer import (
     WorkoutReviewRequest,
     WorkoutReviewResponse,
 )
+from app.services.user_service import user_service
 
 logger = getLogger(__name__)
 
@@ -32,6 +32,8 @@ _REVIEW_SYSTEM_PROMPT = """You are an expert personal trainer and sports scienti
 You analyse workout data and provide constructive, data-driven feedback.
 Be specific about what went well, what could be improved, and what the athlete should focus on next session.
 Format your response using Markdown."""
+
+_CUT_OFF_NOTE = "\n\n*The answer was cut off here because the model reached its length limit.*"
 
 
 def _build_plan_prompt(req: TrainingPlanRequest, personal_info: str) -> str:
@@ -48,33 +50,23 @@ def _build_plan_prompt(req: TrainingPlanRequest, personal_info: str) -> str:
 
 def _build_review_prompt(req: WorkoutReviewRequest) -> tuple[str, str]:
     """Return (prompt_for_ai, metrics_snapshot_str)."""
-    metrics: dict = {}
-    if req.workout_type:
-        metrics["type"] = req.workout_type
-    if req.duration_seconds is not None:
-        metrics["duration_seconds"] = req.duration_seconds
-    if req.distance_meters is not None:
-        metrics["distance_meters"] = req.distance_meters
-    if req.avg_heart_rate is not None:
-        metrics["avg_heart_rate_bpm"] = req.avg_heart_rate
-    if req.max_heart_rate is not None:
-        metrics["max_heart_rate_bpm"] = req.max_heart_rate
-    if req.energy_burned_kcal is not None:
-        metrics["energy_burned_kcal"] = req.energy_burned_kcal
-    if req.avg_speed_ms is not None:
-        metrics["avg_speed_ms"] = req.avg_speed_ms
-    if req.total_elevation_gain_m is not None:
-        metrics["elevation_gain_m"] = req.total_elevation_gain_m
-    if req.average_watts is not None:
-        metrics["average_watts"] = req.average_watts
-
-    snapshot = json.dumps(metrics, indent=2)
+    metrics: dict[str, str | float] = {"type": req.workout_type} if req.workout_type else {}
+    snapshot = json.dumps(metrics | req.metrics(), indent=2, ensure_ascii=False)
 
     lines = ["Review this completed workout and provide coaching feedback.", f"Workout data:\n{snapshot}"]
     if req.notes:
         lines.append(f"Athlete notes: {req.notes}")
 
     return "\n".join(lines), snapshot
+
+
+def _content(reply: ChatReply) -> str:
+    return reply.text + _CUT_OFF_NOTE if reply.truncated else reply.text
+
+
+def _age(birth_date: date, today: date) -> int:
+    had_birthday = (today.month, today.day) >= (birth_date.month, birth_date.day)
+    return today.year - birth_date.year - (not had_birthday)
 
 
 class PersonalTrainerService:
@@ -87,25 +79,26 @@ class PersonalTrainerService:
         req: TrainingPlanRequest,
     ) -> TrainingPlanResponse:
         """Generate and persist an AI training plan for the given user."""
-        personal_info = self._get_personal_info(db, user_id)
-        prompt = _build_plan_prompt(req, personal_info)
-        content, model = await chat(_PLAN_SYSTEM_PROMPT, prompt)
+        user_service.get(db, user_id, raise_404=True)
+        prompt = _build_plan_prompt(req, self._get_personal_info(db, user_id))
+        db.commit()  # give the connection back: the model may need minutes
+        reply = await chat(_PLAN_SYSTEM_PROMPT, prompt)
 
         plan = TrainingPlan(
             id=uuid4(),
             user_id=user_id,
             created_at=datetime.now(tz=timezone.utc),
-            goal=req.goal[:50],
+            goal=req.goal,
             duration_weeks=req.duration_weeks,
             sessions_per_week=req.sessions_per_week,
-            content=content,
+            content=_content(reply),
             prompt_context=prompt,
-            ai_model=model[:50],
+            ai_model=reply.model[:50],
         )
         db.add(plan)
         db.commit()
         db.refresh(plan)
-        logger.info("Training plan created | user=%s plan=%s model=%s", user_id, plan.id, model)
+        logger.info("Training plan created | user=%s plan=%s model=%s", user_id, plan.id, reply.model)
         return TrainingPlanResponse.model_validate(plan)
 
     def list_training_plans(
@@ -118,14 +111,14 @@ class PersonalTrainerService:
         stmt = (
             select(TrainingPlan)
             .where(TrainingPlan.user_id == user_id)
-            .order_by(TrainingPlan.created_at.desc())
+            .order_by(TrainingPlan.created_at.desc(), TrainingPlan.id)
             .offset(offset)
             .limit(limit)
         )
-        items = list(db.scalars(stmt))
+        total = select(func.count()).select_from(TrainingPlan).where(TrainingPlan.user_id == user_id)
         return TrainerListResponse(
-            items=[TrainingPlanResponse.model_validate(p) for p in items],
-            total=len(items),
+            items=[TrainingPlanResponse.model_validate(p) for p in db.scalars(stmt)],
+            total=db.scalar(total) or 0,
         )
 
     def get_training_plan(self, db: Session, user_id: UUID, plan_id: UUID) -> TrainingPlanResponse | None:
@@ -147,8 +140,10 @@ class PersonalTrainerService:
         req: WorkoutReviewRequest,
     ) -> WorkoutReviewResponse:
         """Generate and persist an AI workout review for the given user."""
+        user_service.get(db, user_id, raise_404=True)
+        db.commit()  # give the connection back: the model may need minutes
         prompt, snapshot = _build_review_prompt(req)
-        content, model = await chat(_REVIEW_SYSTEM_PROMPT, prompt)
+        reply = await chat(_REVIEW_SYSTEM_PROMPT, prompt)
 
         review = WorkoutReview(
             id=uuid4(),
@@ -157,13 +152,13 @@ class PersonalTrainerService:
             workout_external_id=req.workout_external_id,
             workout_type=req.workout_type,
             metrics_snapshot=snapshot,
-            content=content,
-            ai_model=model[:50],
+            content=_content(reply),
+            ai_model=reply.model[:50],
         )
         db.add(review)
         db.commit()
         db.refresh(review)
-        logger.info("Workout review created | user=%s review=%s model=%s", user_id, review.id, model)
+        logger.info("Workout review created | user=%s review=%s model=%s", user_id, review.id, reply.model)
         return WorkoutReviewResponse.model_validate(review)
 
     def list_workout_reviews(
@@ -176,14 +171,14 @@ class PersonalTrainerService:
         stmt = (
             select(WorkoutReview)
             .where(WorkoutReview.user_id == user_id)
-            .order_by(WorkoutReview.created_at.desc())
+            .order_by(WorkoutReview.created_at.desc(), WorkoutReview.id)
             .offset(offset)
             .limit(limit)
         )
-        items = list(db.scalars(stmt))
+        total = select(func.count()).select_from(WorkoutReview).where(WorkoutReview.user_id == user_id)
         return TrainerListResponse(
-            items=[WorkoutReviewResponse.model_validate(r) for r in items],
-            total=len(items),
+            items=[WorkoutReviewResponse.model_validate(r) for r in db.scalars(stmt)],
+            total=db.scalar(total) or 0,
         )
 
     def get_workout_review(self, db: Session, user_id: UUID, review_id: UUID) -> WorkoutReviewResponse | None:
@@ -200,18 +195,13 @@ class PersonalTrainerService:
 
     def _get_personal_info(self, db: Session, user_id: UUID) -> str:
         """Build a brief text summary of the user's personal record for AI context."""
-        from app.models.personal_record import PersonalRecord
-
         stmt = select(PersonalRecord).where(PersonalRecord.user_id == user_id)
         record = db.scalars(stmt).first()
         if record is None:
             return ""
         parts: list[str] = []
         if record.birth_date:
-            from datetime import date
-
-            age = (date.today() - record.birth_date).days // 365
-            parts.append(f"age {age}")
+            parts.append(f"age {_age(record.birth_date, date.today())}")
         if record.gender:
             parts.append(f"gender {record.gender}")
         return ", ".join(parts)

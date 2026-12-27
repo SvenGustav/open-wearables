@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.database import DbSession
+from app.integrations.lm_studio import LMStudioError
 from app.schemas.personal_trainer import (
     TrainerListResponse,
     TrainingPlanRequest,
@@ -24,7 +25,6 @@ router = APIRouter()
 
 @router.post(
     "/users/{user_id}/trainer/plans",
-    response_model=TrainingPlanResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Generate an AI training plan",
     description=(
@@ -40,16 +40,12 @@ async def generate_training_plan(
 ) -> TrainingPlanResponse:
     try:
         return await personal_trainer_service.generate_training_plan(db, user_id, body)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"LM Studio error: {exc}",
-        ) from exc
+    except LMStudioError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.get(
     "/users/{user_id}/trainer/plans",
-    response_model=TrainerListResponse[TrainingPlanResponse],
     summary="List training plans for a user",
 )
 def list_training_plans(
@@ -64,7 +60,6 @@ def list_training_plans(
 
 @router.get(
     "/users/{user_id}/trainer/plans/{plan_id}",
-    response_model=TrainingPlanResponse,
     summary="Get a specific training plan",
 )
 def get_training_plan(
@@ -84,13 +79,9 @@ def get_training_plan(
 
 @router.post(
     "/users/{user_id}/trainer/reviews",
-    response_model=WorkoutReviewResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Generate an AI workout review",
-    description=(
-        "Calls LM Studio to analyse the supplied workout metrics and provide "
-        "coaching feedback for the user."
-    ),
+    description=("Calls LM Studio to analyse the supplied workout metrics and provide coaching feedback for the user."),
 )
 async def generate_workout_review(
     user_id: UUID,
@@ -100,16 +91,12 @@ async def generate_workout_review(
 ) -> WorkoutReviewResponse:
     try:
         return await personal_trainer_service.generate_workout_review(db, user_id, body)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"LM Studio error: {exc}",
-        ) from exc
+    except LMStudioError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.get(
     "/users/{user_id}/trainer/reviews",
-    response_model=TrainerListResponse[WorkoutReviewResponse],
     summary="List workout reviews for a user",
 )
 def list_workout_reviews(
@@ -124,7 +111,6 @@ def list_workout_reviews(
 
 @router.get(
     "/users/{user_id}/trainer/reviews/{review_id}",
-    response_model=WorkoutReviewResponse,
     summary="Get a specific workout review",
 )
 def get_workout_review(
