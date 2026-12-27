@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Text
+from sqlalchemy import Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import BaseDbModel
@@ -10,6 +10,8 @@ from app.mappings import FKUser, PrimaryKey, str_50
 
 class WorkoutReview(BaseDbModel):
     """AI-generated review of a completed workout for a user."""
+
+    __table_args__ = (Index("ix_workout_review_user_id", "user_id"),)
 
     __tablename__ = "workout_review"
 
