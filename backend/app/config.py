@@ -162,6 +162,7 @@ class Settings(BaseSettings):
     lm_studio_base_url: str = "http://localhost:1234/v1"
     lm_studio_model: str = ""  # empty = use first available model
     lm_studio_max_tokens: int = 2048
+    lm_studio_timeout_seconds: int = 300
 
     @field_validator("cors_origins", mode="after")
     @classmethod

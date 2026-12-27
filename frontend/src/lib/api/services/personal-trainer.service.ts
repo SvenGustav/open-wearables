@@ -8,6 +8,11 @@ import type {
   WorkoutReviewResponse,
 } from '../types';
 
+// A local model can need minutes, and the default client gives up after 30
+// seconds. A second attempt would start the whole generation again. The
+// backend gives up first (LM_STUDIO_TIMEOUT_SECONDS is 300).
+const GENERATE_OPTIONS = { timeout: 330_000, retries: 0 };
+
 export const personalTrainerService = {
   // ── Training Plans ─────────────────────────────────────────────────────────
 
@@ -40,7 +45,8 @@ export const personalTrainerService = {
   ): Promise<TrainingPlanResponse> {
     return apiClient.post<TrainingPlanResponse>(
       API_ENDPOINTS.userTrainingPlans(userId),
-      data
+      data,
+      GENERATE_OPTIONS
     );
   },
 
@@ -66,7 +72,8 @@ export const personalTrainerService = {
   ): Promise<WorkoutReviewResponse> {
     return apiClient.post<WorkoutReviewResponse>(
       API_ENDPOINTS.userWorkoutReviews(userId),
-      data
+      data,
+      GENERATE_OPTIONS
     );
   },
 };
