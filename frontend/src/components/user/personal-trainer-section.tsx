@@ -30,6 +30,11 @@ import {
   useWorkoutReviews,
   useGenerateWorkoutReview,
 } from '@/hooks/api/use-personal-trainer';
+import {
+  parseMarkdown,
+  type Block,
+  type Inline,
+} from '@/lib/utils/trainer-markdown';
 import type {
   TrainingPlanResponse,
   WorkoutReviewResponse,
@@ -41,45 +46,93 @@ interface PersonalTrainerSectionProps {
 
 // ── Helper components ──────────────────────────────────────────────────────────
 
+function InlineText({ parts }: { parts: Inline[] }) {
+  return parts.map((part, i) => {
+    if (part.style === 'bold')
+      return (
+        <strong key={i} className="font-semibold text-white">
+          {part.text}
+        </strong>
+      );
+    if (part.style === 'italic') return <em key={i}>{part.text}</em>;
+    if (part.style === 'code')
+      return (
+        <code key={i} className="rounded bg-zinc-800 px-1 text-xs">
+          {part.text}
+        </code>
+      );
+    return <span key={i}>{part.text}</span>;
+  });
+}
+
+function MarkdownBlock({ block }: { block: Block }) {
+  switch (block.type) {
+    case 'heading':
+      return (
+        <p
+          className={`text-white mt-4 ${block.level > 2 ? 'font-semibold' : 'font-bold'} ${
+            block.level === 1 ? 'text-lg' : block.level === 2 ? 'text-base' : ''
+          }`}
+        >
+          <InlineText parts={block.content} />
+        </p>
+      );
+    case 'item':
+      return (
+        <p
+          className="flex gap-2"
+          style={{ paddingLeft: `${1 + block.indent}rem` }}
+        >
+          <span className="shrink-0">{block.marker}</span>
+          <span>
+            <InlineText parts={block.content} />
+          </span>
+        </p>
+      );
+    case 'table':
+      return (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-zinc-700 text-white">
+              <tr>
+                {block.header.map((cell, i) => (
+                  <th key={i} className="py-1.5 pr-4 font-semibold">
+                    <InlineText parts={cell} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, i) => (
+                <tr key={i} className="border-b border-zinc-800">
+                  {row.map((cell, k) => (
+                    <td key={k} className="py-1.5 pr-4 align-top">
+                      <InlineText parts={cell} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case 'rule':
+      return <hr className="border-zinc-800" />;
+    default:
+      return (
+        <p>
+          <InlineText parts={block.content} />
+        </p>
+      );
+  }
+}
+
 function MarkdownContent({ content }: { content: string }) {
-  // Simple markdown renderer: bold, headers, bullet lists
-  const lines = content.split('\n');
   return (
     <div className="text-sm text-zinc-300 space-y-1.5 leading-relaxed">
-      {lines.map((line, i) => {
-        if (line.startsWith('### '))
-          return (
-            <p key={i} className="text-white font-semibold mt-3">
-              {line.slice(4)}
-            </p>
-          );
-        if (line.startsWith('## '))
-          return (
-            <p key={i} className="text-white font-bold text-base mt-4">
-              {line.slice(3)}
-            </p>
-          );
-        if (line.startsWith('# '))
-          return (
-            <p key={i} className="text-white font-bold text-lg mt-4">
-              {line.slice(2)}
-            </p>
-          );
-        if (line.startsWith('- ') || line.startsWith('* '))
-          return (
-            <p key={i} className="pl-4">
-              • {line.slice(2)}
-            </p>
-          );
-        if (line.startsWith('**') && line.endsWith('**'))
-          return (
-            <p key={i} className="font-semibold text-white">
-              {line.slice(2, -2)}
-            </p>
-          );
-        if (line === '') return <div key={i} className="h-1" />;
-        return <p key={i}>{line}</p>;
-      })}
+      {parseMarkdown(content).map((block, i) => (
+        <MarkdownBlock key={i} block={block} />
+      ))}
     </div>
   );
 }
@@ -93,6 +146,8 @@ function TrainingPlanRow({ plan }: { plan: TrainingPlanResponse }) {
   return (
     <div className="border border-zinc-800 rounded-lg overflow-hidden">
       <button
+        type="button"
+        aria-expanded={expanded}
         className="w-full flex items-center gap-4 px-4 py-3 hover:bg-zinc-800/50 transition-colors text-left"
         onClick={() => setExpanded((prev) => !prev)}
       >
@@ -173,7 +228,8 @@ function NewPlanDialog({
         <DialogHeader>
           <DialogTitle>Generate Training Plan</DialogTitle>
           <DialogDescription>
-            AI will create a personalised plan using your wearables data.
+            Based on the goal, schedule and notes below, and the age and gender
+            in the profile. A local model can need a few minutes.
           </DialogDescription>
         </DialogHeader>
 
@@ -186,6 +242,7 @@ function NewPlanDialog({
                 <button
                   key={g.value}
                   type="button"
+                  aria-pressed={goal === g.value}
                   onClick={() => setGoal(g.value)}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
                     goal === g.value
@@ -265,12 +322,13 @@ function NewPlanDialog({
 
 function WorkoutReviewRow({ review }: { review: WorkoutReviewResponse }) {
   const [expanded, setExpanded] = useState(false);
-  const label =
-    review.workout_type?.replace(/_/g, ' ') ?? 'Workout';
+  const label = review.workout_type?.replace(/_/g, ' ') ?? 'Workout';
 
   return (
     <div className="border border-zinc-800 rounded-lg overflow-hidden">
       <button
+        type="button"
+        aria-expanded={expanded}
         className="w-full flex items-center gap-4 px-4 py-3 hover:bg-zinc-800/50 transition-colors text-left"
         onClick={() => setExpanded((prev) => !prev)}
       >
@@ -311,6 +369,26 @@ function WorkoutReviewRow({ review }: { review: WorkoutReviewResponse }) {
 
 // ── New Workout Review Dialog ──────────────────────────────────────────────────
 
+const EMPTY_REVIEW = {
+  workout_type: '',
+  workout_external_id: '',
+  duration_seconds: '',
+  distance_meters: '',
+  avg_heart_rate: '',
+  max_heart_rate: '',
+  energy_burned_kcal: '',
+  avg_speed_ms: '',
+  total_elevation_gain_m: '',
+  average_watts: '',
+  notes: '',
+};
+
+// The API takes whole numbers for these
+const WHOLE_NUMBERS: (keyof typeof EMPTY_REVIEW)[] = [
+  'duration_seconds',
+  'max_heart_rate',
+];
+
 function NewReviewDialog({
   userId,
   open,
@@ -320,19 +398,7 @@ function NewReviewDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState({
-    workout_type: '',
-    workout_external_id: '',
-    duration_seconds: '',
-    distance_meters: '',
-    avg_heart_rate: '',
-    max_heart_rate: '',
-    energy_burned_kcal: '',
-    avg_speed_ms: '',
-    total_elevation_gain_m: '',
-    average_watts: '',
-    notes: '',
-  });
+  const [form, setForm] = useState(EMPTY_REVIEW);
 
   const { mutate, isPending } = useGenerateWorkoutReview(userId);
 
@@ -354,7 +420,12 @@ function NewReviewDialog({
         average_watts: num(form.average_watts),
         notes: form.notes.trim() || null,
       },
-      { onSuccess: onClose }
+      {
+        onSuccess: () => {
+          setForm(EMPTY_REVIEW);
+          onClose();
+        },
+      }
     );
   };
 
@@ -365,12 +436,20 @@ function NewReviewDialog({
     type: string = 'number'
   ) => (
     <div className="space-y-1">
-      <Label className="text-xs text-zinc-400">{label}</Label>
+      <Label htmlFor={`review-${key}`} className="text-xs text-zinc-400">
+        {label}
+      </Label>
       <Input
+        id={`review-${key}`}
         type={type}
+        {...(type === 'number'
+          ? { min: 0, step: WHOLE_NUMBERS.includes(key) ? 1 : 'any' }
+          : { maxLength: 50 })}
         placeholder={placeholder}
         value={form[key]}
-        onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
+        onChange={(e) =>
+          setForm((prev) => ({ ...prev, [key]: e.target.value }))
+        }
       />
     </div>
   );
@@ -381,7 +460,7 @@ function NewReviewDialog({
         <DialogHeader>
           <DialogTitle>Review Workout</DialogTitle>
           <DialogDescription>
-            Enter workout metrics and AI will provide coaching feedback.
+            Fill in at least one metric. A local model can need a few minutes.
           </DialogDescription>
         </DialogHeader>
 
@@ -400,8 +479,11 @@ function NewReviewDialog({
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs text-zinc-400">Notes (optional)</Label>
+            <Label htmlFor="review-notes" className="text-xs text-zinc-400">
+              Notes (optional)
+            </Label>
             <Input
+              id="review-notes"
               placeholder="How did it feel? Any context for the coach…"
               value={form.notes}
               onChange={(e) =>
@@ -437,7 +519,9 @@ function NewReviewDialog({
 
 // ── Main Section ───────────────────────────────────────────────────────────────
 
-export function PersonalTrainerSection({ userId }: PersonalTrainerSectionProps) {
+export function PersonalTrainerSection({
+  userId,
+}: PersonalTrainerSectionProps) {
   const [subTab, setSubTab] = useState<'plans' | 'reviews'>('plans');
   const [newPlanOpen, setNewPlanOpen] = useState(false);
   const [newReviewOpen, setNewReviewOpen] = useState(false);
@@ -446,16 +530,18 @@ export function PersonalTrainerSection({ userId }: PersonalTrainerSectionProps) 
     data: plansData,
     isLoading: plansLoading,
     refetch: refetchPlans,
-  } = useTrainingPlans(userId);
+  } = useTrainingPlans(userId, { limit: 100 });
 
   const {
     data: reviewsData,
     isLoading: reviewsLoading,
     refetch: refetchReviews,
-  } = useWorkoutReviews(userId);
+  } = useWorkoutReviews(userId, { limit: 100 });
 
   const plans = plansData?.items ?? [];
   const reviews = reviewsData?.items ?? [];
+  const planCount = plansData?.total ?? 0;
+  const reviewCount = reviewsData?.total ?? 0;
 
   return (
     <div className="space-y-0">
@@ -466,6 +552,7 @@ export function PersonalTrainerSection({ userId }: PersonalTrainerSectionProps) 
             <Button
               size="sm"
               variant="outline"
+              aria-label="Refresh"
               onClick={() =>
                 subTab === 'plans' ? refetchPlans() : refetchReviews()
               }
@@ -496,18 +583,18 @@ export function PersonalTrainerSection({ userId }: PersonalTrainerSectionProps) 
           <TabsTrigger value="plans" className="flex items-center gap-1.5">
             <Calendar className="w-3.5 h-3.5" />
             Training Plans
-            {plans.length > 0 && (
+            {planCount > 0 && (
               <Badge variant="secondary" className="ml-1 text-xs">
-                {plans.length}
+                {planCount}
               </Badge>
             )}
           </TabsTrigger>
           <TabsTrigger value="reviews" className="flex items-center gap-1.5">
             <Dumbbell className="w-3.5 h-3.5" />
             Workout Reviews
-            {reviews.length > 0 && (
+            {reviewCount > 0 && (
               <Badge variant="secondary" className="ml-1 text-xs">
-                {reviews.length}
+                {reviewCount}
               </Badge>
             )}
           </TabsTrigger>
